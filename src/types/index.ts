@@ -219,6 +219,18 @@ export interface Notification {
   created_at: string;
 }
 
+export interface PushSubscriptionRecord {
+  id: string;
+  account_id: string;
+  user_id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  user_agent?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export type SenderType = 'customer' | 'agent' | 'bot';
 export type ContentType =
   | 'text'

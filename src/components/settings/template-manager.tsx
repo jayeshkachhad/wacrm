@@ -250,7 +250,9 @@ export function TemplateManager() {
       language: template.language || 'en_US',
       header_format: (template.header_type ?? 'none') as HeaderFormat,
       header_content: template.header_content ?? '',
-      header_media_url: template.header_media_url ?? '',
+      header_media_url:
+        template.header_media_url ||
+        (template.header_handle?.startsWith('http') ? template.header_handle : ''),
       header_sample: template.sample_values?.header?.[0] ?? '',
       body_text: template.body_text,
       body_samples: template.sample_values?.body ?? [],
@@ -577,6 +579,11 @@ export function TemplateManager() {
                           {template.language}
                         </span>
                       )}
+                      {template.header_type && template.header_type !== 'text' && (
+                        <Badge className="text-xs border bg-primary/10 text-primary border-primary/20 capitalize">
+                          {template.header_type}
+                        </Badge>
+                      )}
                       {template.quality_score && (
                         <span
                           className={`text-[10px] uppercase font-medium ${
@@ -592,6 +599,19 @@ export function TemplateManager() {
                         </span>
                       )}
                     </div>
+                    {template.header_type === 'image' &&
+                      (template.header_media_url ||
+                        (template.header_handle &&
+                          template.header_handle.startsWith('http'))) && (
+                        <div className="relative my-2">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={template.header_media_url || template.header_handle}
+                            alt={template.name}
+                            className="h-20 w-auto max-w-xs rounded-md border border-border object-cover"
+                          />
+                        </div>
+                      )}
                     <p className="text-sm text-muted-foreground line-clamp-2">
                       {template.body_text}
                     </p>

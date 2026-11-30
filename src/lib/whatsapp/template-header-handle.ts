@@ -25,6 +25,24 @@ const t = getT('Validation.templates')
 // host, across all three media kinds — see the guard comment below.
 const unreachableMessage = () => t('headerUrlUnreachable')
 
+export async function resolveMetaAppId(accessToken: string): Promise<string> {
+  const envAppId = process.env.META_APP_ID?.trim();
+  if (envAppId) return envAppId;
+  try {
+    const res = await fetch(
+      `https://graph.facebook.com/v21.0/app?fields=id&access_token=${encodeURIComponent(accessToken)}`,
+      { signal: AbortSignal.timeout(5000) },
+    );
+    if (res.ok) {
+      const data = (await res.json()) as { id?: string };
+      if (data?.id) return String(data.id);
+    }
+  } catch {
+    // continue to fallback
+  }
+  throw new Error(t('metaAppIdRequired'));
+}
+
 export async function ensureMediaHeaderHandle(
   payload: TemplatePayload,
   accessToken: string,
@@ -36,10 +54,7 @@ export async function ensureMediaHeaderHandle(
 
   const spec = MEDIA_HEADER_SPECS[kind]
 
-  const appId = process.env.META_APP_ID
-  if (!appId) {
-    throw new Error(t('metaAppIdRequired'))
-  }
+  const appId = await resolveMetaAppId(accessToken)
 
   // SSRF guard: `header_media_url` is caller-supplied (any authenticated
   // member can submit a template) and the fetch below happens server-side,
