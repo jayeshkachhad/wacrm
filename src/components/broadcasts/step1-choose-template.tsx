@@ -100,12 +100,32 @@ export function Step1ChooseTemplate({ selectedTemplate, onSelect, onNext, onBack
               >
                 <div className="flex items-start justify-between">
                   <h3 className="text-sm font-medium text-foreground">{template.name}</h3>
-                  <span
-                    className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium ${catColor}`}
-                  >
-                    {template.category}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {template.header_type && template.header_type !== 'text' && (
+                      <span className="inline-flex items-center rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10px] font-medium capitalize text-primary">
+                        {template.header_type}
+                      </span>
+                    )}
+                    <span
+                      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium ${catColor}`}
+                    >
+                      {template.category}
+                    </span>
+                  </div>
                 </div>
+                {template.header_type === 'image' &&
+                  (template.header_media_url ||
+                    (template.header_handle &&
+                      template.header_handle.startsWith('http'))) && (
+                    <div className="relative">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={template.header_media_url || template.header_handle}
+                        alt={template.name}
+                        className="h-20 w-full rounded-md border border-border object-cover"
+                      />
+                    </div>
+                  )}
                 <p className="line-clamp-3 text-xs text-muted-foreground">{template.body_text}</p>
                 <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
                   <span>{template.language ?? 'en_US'}</span>

@@ -32,6 +32,7 @@ import {
   isTemplateWebhookField,
 } from '@/lib/whatsapp/template-webhook'
 import { applyMessageStatus } from '@/lib/whatsapp/message-status-sync'
+import { dispatchPushToAccount } from '@/lib/notifications/web-push-server'
 
 // The `after()` callback in POST runs within this route's max duration.
 // Inbound processing can fan out to per-media Meta verification calls, so
@@ -937,6 +938,29 @@ async function processMessage(
     content_type: contentType,
     text: contentText,
   })
+
+  // Web Push background notification (wakes sleeping/locked devices).
+  // Awaited inside `after()` so the background push is delivered reliably.
+  const contactName =
+    contactRecord.name?.trim() ||
+    contactRecord.wa_username?.trim() ||
+    contactRecord.phone ||
+    'New WhatsApp Message'
+
+  const pushText =
+    contentText?.trim() ||
+    (contentType ? `[${contentType}]` : 'New message received')
+
+  await dispatchPushToAccount({
+    accountId,
+    userIds: conversation.assigned_agent_id ? [conversation.assigned_agent_id] : undefined,
+    payload: {
+      title: contactName,
+      body: pushText,
+      conversationId: conversation.id,
+      url: `/inbox?c=${conversation.id}`,
+    },
+  }).catch((err) => console.error('[push] dispatch failed:', err))
 }
 
 async function parseMessageContent(

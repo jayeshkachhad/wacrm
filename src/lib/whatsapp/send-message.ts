@@ -49,6 +49,7 @@ import {
   templateContentText,
   templateHeaderMediaUrl,
 } from '@/lib/whatsapp/template-body';
+import { mirrorTemplateMedia, isMetaCdnUrl } from '@/lib/whatsapp/template-media-mirror';
 
 export const MEDIA_KINDS = ['image', 'video', 'document', 'audio'] as const;
 export const VALID_MESSAGE_TYPES = [
@@ -341,6 +342,47 @@ export async function sendMessageToConversation(
     }
     templateRow = resolved.row;
     sendLanguage = resolved.language;
+
+    if (
+      templateRow &&
+      (templateRow.header_type === 'image' ||
+        templateRow.header_type === 'video' ||
+        templateRow.header_type === 'document')
+    ) {
+      let candidateUrl =
+        (templateMessageParams as { headerMediaUrl?: string })?.headerMediaUrl ||
+        templateRow.header_media_url;
+      if (
+        !candidateUrl &&
+        templateRow.header_handle &&
+        (templateRow.header_handle.startsWith('http://') ||
+          templateRow.header_handle.startsWith('https://'))
+      ) {
+        candidateUrl = templateRow.header_handle;
+      }
+
+      if (candidateUrl && isMetaCdnUrl(candidateUrl)) {
+        const mirrored = await mirrorTemplateMedia(
+          db,
+          accountId,
+          templateName!,
+          candidateUrl,
+        );
+        if (mirrored) {
+          templateRow.header_media_url = mirrored;
+          if (templateMessageParams && typeof templateMessageParams === 'object') {
+            (templateMessageParams as { headerMediaUrl?: string }).headerMediaUrl = mirrored;
+          }
+          void db
+            .from('message_templates')
+            .update({
+              header_media_url: mirrored,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', templateRow.id);
+        }
+      }
+    }
   }
 
   const attempt = async (phone: string): Promise<string> => {

@@ -7,6 +7,7 @@ import {
 } from '@/lib/auth/account'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import { normalizeStatus } from '@/lib/whatsapp/template-status-normalize'
+import { mirrorTemplateMedia, isMetaCdnUrl } from '@/lib/whatsapp/template-media-mirror'
 import type { TemplateButton, TemplateSampleValues } from '@/types'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 import { getT } from '@/lib/i18n/translate'
@@ -224,31 +225,9 @@ export async function POST() {
           ? headerFormat.toLowerCase()
           : null
 
-      const row = {
-        // Account tenancy + user audit, same split as the submit
-        // route. account_id is NOT NULL on message_templates
-        // post-017, so an INSERT without it errors.
-        account_id: accountId,
-        user_id: userId,
-        name: t.name,
-        category: normalizeCategory(t.category),
-        language: t.language,
-        header_type: headerType,
-        header_content: header?.text ?? null,
-        header_handle: header?.example?.header_handle?.[0] ?? null,
-        body_text: body?.text ?? '',
-        footer_text: footer?.text ?? null,
-        buttons: parsedButtons.length ? parsedButtons : null,
-        sample_values: sampleValues,
-        status: normalizeStatus(t.status),
-        meta_template_id: t.id,
-        quality_score: normalizeQualityScore(t.quality_score),
-        updated_at: new Date().toISOString(),
-      }
-
       const { data: existing, error: lookupErr } = await supabase
         .from('message_templates')
-        .select('id')
+        .select('id, header_media_url')
         .eq('account_id', accountId)
         .eq('name', t.name)
         .eq('language', t.language)
@@ -261,6 +240,43 @@ export async function POST() {
           message: lookupErr.message,
         })
         continue
+      }
+
+      const rawHeaderHandle = header?.example?.header_handle?.[0] ?? null
+      let headerMediaUrl = existing?.header_media_url ?? null
+
+      if (
+        !headerMediaUrl &&
+        rawHeaderHandle &&
+        (rawHeaderHandle.startsWith('http://') || rawHeaderHandle.startsWith('https://'))
+      ) {
+        // If Meta returned a sample URL (e.g. scontent.whatsapp.net),
+        // mirror it to our storage so Meta won't fail with 403 Forbidden at send time.
+        const mirrored = await mirrorTemplateMedia(supabase, accountId, t.name, rawHeaderHandle)
+        headerMediaUrl = mirrored ?? (isMetaCdnUrl(rawHeaderHandle) ? null : rawHeaderHandle)
+      }
+
+      const row = {
+        // Account tenancy + user audit, same split as the submit
+        // route. account_id is NOT NULL on message_templates
+        // post-017, so an INSERT without it errors.
+        account_id: accountId,
+        user_id: userId,
+        name: t.name,
+        category: normalizeCategory(t.category),
+        language: t.language,
+        header_type: headerType,
+        header_content: header?.text ?? null,
+        header_handle: rawHeaderHandle,
+        header_media_url: headerMediaUrl,
+        body_text: body?.text ?? '',
+        footer_text: footer?.text ?? null,
+        buttons: parsedButtons.length ? parsedButtons : null,
+        sample_values: sampleValues,
+        status: normalizeStatus(t.status),
+        meta_template_id: t.id,
+        quality_score: normalizeQualityScore(t.quality_score),
+        updated_at: new Date().toISOString(),
       }
 
       if (existing?.id) {

@@ -16,6 +16,10 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { useBrowserNotifyPref } from '@/hooks/use-browser-notifications';
 import {
+  subscribeToWebPush,
+  unsubscribeFromWebPush,
+} from '@/lib/notifications/push-client';
+import {
   BROWSER_NOTIFY_CHANGE_EVENT,
   getNotificationPermission,
   writeBrowserNotifyPref,
@@ -61,10 +65,19 @@ export function BrowserNotificationsCard({ className }: { className?: string }) 
   const onToggle = async (next: boolean) => {
     if (!next) {
       writeBrowserNotifyPref(false);
+      void unsubscribeFromWebPush();
       return;
     }
     if (permission === 'granted') {
       writeBrowserNotifyPref(true);
+      setRequesting(true);
+      try {
+        await subscribeToWebPush();
+      } catch (err) {
+        console.warn('[BrowserNotificationsCard] Web Push subscription failed:', err);
+      } finally {
+        setRequesting(false);
+      }
       return;
     }
     if (permission === 'denied') {
@@ -75,8 +88,13 @@ export function BrowserNotificationsCard({ className }: { className?: string }) 
     try {
       const result = await Notification.requestPermission();
       // Also dispatches the change event, which refreshes `permission`.
-      writeBrowserNotifyPref(result === 'granted');
-      if (result === 'denied') {
+      const granted = result === 'granted';
+      writeBrowserNotifyPref(granted);
+      if (granted) {
+        await subscribeToWebPush().catch((err) => {
+          console.warn('[BrowserNotificationsCard] Web Push subscription failed:', err);
+        });
+      } else if (result === 'denied') {
         toast.error(t('permissionDeniedToast'), { description: t('deniedHint') });
       }
     } finally {
@@ -84,7 +102,20 @@ export function BrowserNotificationsCard({ className }: { className?: string }) 
     }
   };
 
-  const sendTest = () => {
+  const sendTest = async () => {
+    try {
+      const res = await fetch('/api/push/test', { method: 'POST' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.sent > 0) {
+          toast.success(t('testTitle'), { description: t('testBody') });
+          return;
+        }
+      }
+    } catch {
+      // Fallback to local notification if network fails
+    }
+
     try {
       new Notification(t('testTitle'), {
         body: t('testBody'),

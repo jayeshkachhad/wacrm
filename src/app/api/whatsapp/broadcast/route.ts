@@ -17,6 +17,7 @@ import {
 } from '@/lib/rate-limit'
 import { getT } from '@/lib/i18n/translate'
 import { recordBroadcastMessageToInbox } from '@/lib/whatsapp/broadcast-inbox'
+import { mirrorTemplateMedia, isMetaCdnUrl } from '@/lib/whatsapp/template-media-mirror'
 
 const t = getT('Api')
 
@@ -164,6 +165,54 @@ export async function POST(request: Request) {
       )
     }
     const templateRow = resolvedTemplate.row
+
+    // If the template or recipient uses an internal Meta/WhatsApp CDN URL (e.g. scontent.whatsapp.net),
+    // Meta Cloud API will reject downloading it with HTTP 403 Forbidden.
+    // Mirror it to Supabase Storage before sending so Meta can fetch it cleanly.
+    if (
+      templateRow &&
+      (templateRow.header_type === 'image' ||
+        templateRow.header_type === 'video' ||
+        templateRow.header_type === 'document')
+    ) {
+      let candidateUrl =
+        recipients[0]?.messageParams?.headerMediaUrl || templateRow.header_media_url
+      if (
+        !candidateUrl &&
+        templateRow.header_handle &&
+        (templateRow.header_handle.startsWith('http://') ||
+          templateRow.header_handle.startsWith('https://'))
+      ) {
+        candidateUrl = templateRow.header_handle
+      }
+
+      if (candidateUrl && isMetaCdnUrl(candidateUrl)) {
+        const mirrored = await mirrorTemplateMedia(
+          supabase,
+          accountId,
+          template_name,
+          candidateUrl,
+        )
+        if (mirrored) {
+          templateRow.header_media_url = mirrored
+          for (const r of recipients) {
+            if (
+              r.messageParams?.headerMediaUrl &&
+              isMetaCdnUrl(r.messageParams.headerMediaUrl)
+            ) {
+              r.messageParams.headerMediaUrl = mirrored
+            }
+          }
+          void supabase
+            .from('message_templates')
+            .update({
+              header_media_url: mirrored,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', templateRow.id)
+        }
+      }
+    }
 
     const results: BroadcastResult[] = []
     let sentCount = 0

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { Contact, CustomField, MessageTemplate } from '@/types';
 import { Button } from '@/components/ui/button';
@@ -12,8 +12,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { ArrowLeft, ArrowRight, Eye, ImageIcon, Loader2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Eye, ImageIcon, Loader2, Upload } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { toast } from 'sonner';
+import { uploadAccountMedia } from '@/lib/storage/upload-media';
+import { MEDIA_HEADER_SPECS, type MediaHeaderKind } from '@/lib/whatsapp/media-header-types';
 
 type VariableType = 'static' | 'field' | 'custom_field';
 
@@ -84,6 +87,8 @@ export function Step3Personalize({
     Map<string, string>
   >(new Map());
   const [loadingPreview, setLoadingPreview] = useState(true);
+  const [uploadingMedia, setUploadingMedia] = useState(false);
+  const mediaInputRef = useRef<HTMLInputElement>(null);
 
   // Load user's custom fields + a representative contact for the
   // live preview. Fall back to sample data if no contacts exist yet.
@@ -142,16 +147,43 @@ export function Step3Personalize({
     ? template.header_type
     : null;
 
-  // Seed the field with the template's stored sample URL the first time
+  // Seed the field with the template's stored media URL the first time
   // we land on a media-header template, so the common "reuse the
   // approved media" case needs no typing. Only seeds when empty to avoid
   // clobbering a URL the user already edited.
   useEffect(() => {
-    if (mediaHeaderType && !headerMediaUrl && template.header_media_url) {
-      onHeaderMediaUrlChange(template.header_media_url);
+    if (mediaHeaderType && !headerMediaUrl) {
+      if (template.header_media_url) {
+        onHeaderMediaUrlChange(template.header_media_url);
+      } else if (
+        template.header_handle &&
+        (template.header_handle.startsWith('http://') ||
+          template.header_handle.startsWith('https://'))
+      ) {
+        onHeaderMediaUrlChange(template.header_handle);
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mediaHeaderType, template.header_media_url]);
+  }, [mediaHeaderType, template.header_media_url, template.header_handle]);
+
+  async function handleMediaUpload(file: File) {
+    if (!mediaHeaderType) return;
+    const spec = MEDIA_HEADER_SPECS[mediaHeaderType as MediaHeaderKind];
+    if (spec && file.size > spec.maxBytes) {
+      toast.error(`File is too large. Maximum size is ${(spec.maxBytes / 1024 / 1024).toFixed(0)}MB.`);
+      return;
+    }
+    setUploadingMedia(true);
+    try {
+      const { publicUrl } = await uploadAccountMedia('chat-media', file);
+      onHeaderMediaUrlChange(publicUrl);
+      toast.success('Media uploaded successfully');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Media upload failed');
+    } finally {
+      setUploadingMedia(false);
+    }
+  }
 
   const headerMediaError = useMemo<'missing' | 'invalid' | null>(() => {
     if (!mediaHeaderType) return null;
@@ -256,6 +288,38 @@ export function Step3Personalize({
               {mediaHeaderType}
             </span>
           </div>
+          <div className="mb-3 flex items-center gap-3">
+            <input
+              ref={mediaInputRef}
+              type="file"
+              accept={MEDIA_HEADER_SPECS[mediaHeaderType as MediaHeaderKind]?.mimeTypes.join(',') || 'image/*'}
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void handleMediaUpload(f);
+                e.target.value = '';
+              }}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={uploadingMedia}
+              onClick={() => mediaInputRef.current?.click()}
+              className="gap-2"
+            >
+              {uploadingMedia ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Upload className="h-4 w-4" />
+              )}
+              {uploadingMedia
+                ? 'Uploading...'
+                : `Upload ${mediaHeaderType.charAt(0).toUpperCase() + mediaHeaderType.slice(1)}`}
+            </Button>
+            <span className="text-xs text-muted-foreground">or provide a URL below</span>
+          </div>
+
           <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
             {t('personalize.imageUrl')}
           </label>
